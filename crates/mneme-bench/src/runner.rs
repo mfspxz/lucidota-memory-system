@@ -167,11 +167,23 @@ fn seed_for(scenario: &str, qid: &str) -> u64 {
 /// scoping, no ranking signal, no temporal resolution). Scored with
 /// the same `score_question` as every real system, so its numbers sit
 /// beside theirs honestly. Expected mean recall@10 ≈ 10 / pool size.
+///
+/// Statement identity is (scenario, id): Blind-Estate ids are
+/// scenario-local — every scenario reuses s1..sN — so a pool keyed
+/// by bare id collapses ~350 distinct statements to ~30 symbols,
+/// and a drawn namesake from another scenario scores as a hit for
+/// the question's own gold statement. That measured symbol
+/// frequency, not retrieval (v1 came out at 0.3054 ≈ 10/30 against
+/// this doc's 10/pool-size expectation). The pool below is the
+/// set's distinct statements; a drawn statement is passed to the
+/// scorer under its bare id only for its own scenario's questions —
+/// for any other scenario it is a different statement, passed as a
+/// qualified token that matches no answer id.
 pub fn random_baseline(scenarios: &[Scenario]) -> RunOutput {
-    let mut pool: Vec<String> = Vec::new();
+    let mut pool: Vec<(&str, &str)> = Vec::new();
     for sc in scenarios {
         for st in &sc.statements {
-            pool.push(st.id.clone());
+            pool.push((sc.scenario.as_str(), st.id.as_str()));
         }
     }
     pool.sort();
@@ -193,7 +205,17 @@ pub fn random_baseline(scenarios: &[Scenario]) -> RunOutput {
                 let j = i + (splitmix64(&mut state) % (idx.len() - i) as u64) as usize;
                 idx.swap(i, j);
             }
-            let hits: Vec<String> = idx[..k].iter().map(|&i| pool[i].clone()).collect();
+            let hits: Vec<String> = idx[..k]
+                .iter()
+                .map(|&i| {
+                    let (scen, id) = pool[i];
+                    if scen == sc.scenario.as_str() {
+                        id.to_string()
+                    } else {
+                        format!("{scen}::{id}")
+                    }
+                })
+                .collect();
             out.qs.push(score_question(&sc.scenario, q, &hits, &replaced));
         }
     }

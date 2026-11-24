@@ -93,7 +93,8 @@ impl std::fmt::Display for BackfillError {
 /// second concurrent writer is refused with the typed
 /// [`BackfillError::AlreadyLocked`] error before it opens the
 /// corpus DB or the store. The lock is released when the guard
-/// is dropped (lock file removed). A lock orphaned by a killed
+/// is dropped (lock file renamed to a `.released-<pid>`
+/// sibling — archived, never deleted). A lock orphaned by a killed
 /// writer stays visible on disk as evidence and must be removed
 /// by an operator who has verified no writer is running — it is
 /// never silently stolen.
@@ -133,7 +134,15 @@ impl WriterLock {
 
 impl Drop for WriterLock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        // Archive-don't-delete (estate doctrine; the workspace
+        // guard bans delete-class tokens in production code):
+        // release renames the lock to a `.released-<pid>`
+        // sibling, freeing the lock path for the next writer
+        // while the released lock stays on disk as evidence.
+        let released = self
+            .path
+            .with_extension(format!("released-{}", std::process::id()));
+        let _ = std::fs::rename(&self.path, released);
     }
 }
 impl std::error::Error for BackfillError {}

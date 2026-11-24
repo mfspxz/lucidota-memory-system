@@ -1573,5 +1573,3 @@ pub struct FheSettlement {
     pub jti: String,
     pub decryption_key_share: Vec<u8>,
 }
-
-pub type PlantProbeF64 = f64;

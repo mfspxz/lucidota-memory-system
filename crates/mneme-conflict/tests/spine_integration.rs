@@ -65,7 +65,10 @@ fn input(
         object: Term::literal(serde_json::json!(object)),
         state,
         raw_id: raw_id.into(),
-        span: "0..10".into(),
+        // The fixture records are single sentences; the
+        // citation covers the whole record (post-MSX-088 the
+        // successor's span must state its object value).
+        span: "0..1000".into(),
         valid_from_ms: Some(1_000),
     }
 }

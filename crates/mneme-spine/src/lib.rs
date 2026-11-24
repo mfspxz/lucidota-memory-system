@@ -896,7 +896,16 @@ impl Spine {
         // mention the superseded assertion's subject or predicate,
         // or state the successor's own object value. A successor
         // citing an unrelated record is refused here, before
-        // anything is written.
+        // anything is written. A structured (non-string) object
+        // states its value as a body, not a scalar, so for those
+        // the object leg reads: the span is quoted verbatim from
+        // the object's serialized body — the only form in which
+        // a body can be stated inside a span. (Without this leg
+        // no structured-object successor could ever pass: its
+        // scalar object text is empty by construction, and its
+        // subject/predicate are structural identifiers that
+        // natural evidence text does not contain — the lessons
+        // layer's supersede path was categorically refused.)
         {
             let raw = self.get_raw(&replacement.raw_id).ok_or_else(|| {
                 SpineError::Invalid(format!(
@@ -907,12 +916,19 @@ impl Spine {
             })?;
             let text = String::from_utf8_lossy(&raw.text).to_lowercase();
             let span_text = span_slice(&text, &replacement.span);
-            let object_text = match &replacement.object {
-                Term::Literal { value } => value
-                    .as_str()
-                    .map(|s| s.to_lowercase())
-                    .unwrap_or_default(),
-                Term::Node { id } => id.to_lowercase(),
+            let (object_text, object_body) = match &replacement.object {
+                Term::Literal { value } => (
+                    value
+                        .as_str()
+                        .map(|s| s.to_lowercase())
+                        .unwrap_or_default(),
+                    if value.is_string() {
+                        String::new()
+                    } else {
+                        value.to_string().to_lowercase()
+                    },
+                ),
+                Term::Node { id } => (id.to_lowercase(), String::new()),
             };
             let subject_text = match &old.subject {
                 Term::Literal { value } => value
@@ -923,7 +939,10 @@ impl Spine {
             };
             let relevant = span_text.contains(&subject_text)
                 || span_text.contains(&old.predicate.to_lowercase())
-                || (!object_text.is_empty() && span_text.contains(&object_text));
+                || (!object_text.is_empty() && span_text.contains(&object_text))
+                || (!object_body.is_empty()
+                    && !span_text.is_empty()
+                    && object_body.contains(span_text));
             if !relevant {
                 return Err(SpineError::Invalid(format!(
                     "successor citation is not relevant to the superseded \
@@ -1634,7 +1653,7 @@ mod tests {
     fn double_supersede_refused_and_erasure_is_refused() {
         let dir = tmpdir("erasure");
         let mut spine = Spine::open(&dir, "mneme-spine-test", &KEY).unwrap();
-        let rec = match spine.ingest(raw("fact one"), "t1").unwrap() {
+        let rec = match spine.ingest(raw("zack likes tea"), "t1").unwrap() {
             IngestOutcome::Stored(r) => r,
             _ => panic!(),
         };
@@ -1644,7 +1663,7 @@ mod tests {
             object: Term::literal(serde_json::json!("tea")),
             state: State::Claimed,
             raw_id: rec.id.clone(),
-            span: "0..4".into(),
+            span: "0..14".into(),
             valid_from_ms: Some(100),
         };
         let a = spine.file_assertion(&input, "t2").unwrap();
@@ -1671,7 +1690,7 @@ mod tests {
         assert_eq!(spine.receipts().len(), receipts_before);
         // Re-ingest of the same content is an ordinary replay.
         assert!(matches!(
-            spine.ingest(raw("fact one"), "t8"),
+            spine.ingest(raw("zack likes tea"), "t8"),
             Ok(IngestOutcome::Replay(_))
         ));
         spine.verify_receipts().unwrap();

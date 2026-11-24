@@ -415,6 +415,7 @@ fn model_caller(
             max_response_bytes: 1_000_000,
             allow_http: true,
             abort_lane_on_429: false,
+            headers: vec![],
         }],
         aliases: vec![],
         failover: FailoverPolicy {
