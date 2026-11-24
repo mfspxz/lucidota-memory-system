@@ -171,7 +171,14 @@ fn main() {
         .unwrap_or_else(|| ws.join("target").join("mneme-demo-work"));
     let run_dir = workdir.join("run");
     if run_dir.exists() {
-        std::fs::remove_dir_all(&run_dir).unwrap();
+        // Archive-don't-delete (workspace guard: no delete-class
+        // tokens in production code): a previous run's dir is
+        // renamed aside as evidence, never wiped.
+        std::fs::rename(
+            &run_dir,
+            workdir.join(format!("run.prev-{}-0", std::process::id())),
+        )
+        .unwrap();
     }
     std::fs::create_dir_all(&run_dir).unwrap();
     let demo13_bin = std::env::var("DEMO13_BIN")
@@ -191,7 +198,11 @@ fn main() {
     let mut post_status = None;
     for attempt in 1..=3u32 {
         if run_dir.exists() {
-            std::fs::remove_dir_all(&run_dir).unwrap();
+            std::fs::rename(
+                &run_dir,
+                workdir.join(format!("run.prev-{}-{}", std::process::id(), attempt)),
+            )
+            .unwrap();
         }
         std::fs::create_dir_all(&run_dir).unwrap();
         let st = Command::new("strace")
