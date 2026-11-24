@@ -347,6 +347,7 @@ fn build_model_extractor() -> ModelExtractor<HostTransport, BenchResolver, NoGua
                     max_response_bytes: 1_048_576,
                     allow_http: false,
                     abort_lane_on_429: false,
+                    headers: vec![],
                 },
                 BenchResolver::File(FileResolver { value }),
             )
@@ -365,6 +366,7 @@ fn build_model_extractor() -> ModelExtractor<HostTransport, BenchResolver, NoGua
                 max_response_bytes: 1_048_576,
                 allow_http: false,
                 abort_lane_on_429: true,
+                headers: vec![],
             },
             BenchResolver::Authd(AuthdResolver {
                 name: "custom.nvidia-nim".to_string(),
@@ -385,6 +387,7 @@ fn build_model_extractor() -> ModelExtractor<HostTransport, BenchResolver, NoGua
                 max_response_bytes: 1_048_576,
                 allow_http: false,
                 abort_lane_on_429: false,
+                headers: vec![],
             },
             BenchResolver::Authd(AuthdResolver {
                 name: "custom.deepseek".to_string(),
