@@ -25,7 +25,7 @@
 //!   sha256 of its text bytes is refused, never imported.
 
 use mneme_raw::{NewRawRecord, PutOutcome, RawStore, SourceKind};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -221,12 +221,67 @@ pub fn import_slice(
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.pragma_update(None, "query_only", "ON")?;
 
-    let mut stmt = conn.prepare(
-        "SELECT c.id, c.source_id, c.text, c.sha256, s.kind, s.name, s.observed_at \
-         FROM chunks c LEFT JOIN sources s ON s.id = c.source_id \
-         ORDER BY c.id LIMIT ?1 OFFSET ?2",
-    )?;
-    let rows = stmt.query_map([limit, offset], |r| {
+    // Keyset (seek) pagination, replacing the former
+    // `ORDER BY c.id LIMIT ? OFFSET ?` scan. The OFFSET form made
+    // SQLite walk — and materialize the text payload of — every
+    // skipped chunk row on every slice, so slice N re-paid the
+    // scan cost of slices 1..N-1 (and a kill mid-scan lost all of
+    // it). Here `--offset` is resolved ONCE to the chunk id of
+    // the row at position `offset - 1`, through the `chunks`
+    // PRIMARY KEY index alone (a covering-index walk: no table
+    // rows and no text payloads are touched), and the slice
+    // itself is read with a B-tree seek (`WHERE c.id > ?`) that
+    // visits only the `limit` rows it returns. The row set is
+    // identical to the OFFSET form's: `chunks.id` is the PRIMARY
+    // KEY (unique, NOT NULL), so `id > <id of the row at
+    // offset - 1>` selects exactly the rows at positions
+    // offset..offset+limit in `ORDER BY c.id` order, under the
+    // same BINARY collation the ORDER BY used.
+    let start_after: Option<String> = if offset == 0 {
+        None
+    } else {
+        match conn
+            .query_row(
+                "SELECT id FROM chunks ORDER BY id LIMIT 1 OFFSET ?1",
+                [offset - 1],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+        {
+            Some(id) => Some(id),
+            // `offset` at or past the last chunk: anchor past the
+            // end via MAX(id) (the PK index's rightmost leaf —
+            // also index-only), so the keyset read below returns
+            // the same empty slice the OFFSET form would. On an
+            // empty corpus MAX(id) is NULL and the unanchored
+            // read is used, which is likewise empty there.
+            None => conn.query_row("SELECT MAX(id) FROM chunks", [], |r| {
+                r.get::<_, Option<String>>(0)
+            })?,
+        }
+    };
+
+    let slice_sql = match &start_after {
+        Some(_) => {
+            "SELECT c.id, c.source_id, c.text, c.sha256, s.kind, s.name, s.observed_at \
+             FROM chunks c LEFT JOIN sources s ON s.id = c.source_id \
+             WHERE c.id > ?1 ORDER BY c.id LIMIT ?2"
+        }
+        None => {
+            "SELECT c.id, c.source_id, c.text, c.sha256, s.kind, s.name, s.observed_at \
+             FROM chunks c LEFT JOIN sources s ON s.id = c.source_id \
+             ORDER BY c.id LIMIT ?1"
+        }
+    };
+    let mut stmt = conn.prepare(slice_sql)?;
+    let binds: Vec<rusqlite::types::Value> = match &start_after {
+        Some(id) => vec![
+            rusqlite::types::Value::Text(id.clone()),
+            rusqlite::types::Value::Integer(limit as i64),
+        ],
+        None => vec![rusqlite::types::Value::Integer(limit as i64)],
+    };
+    let rows = stmt.query_map(rusqlite::params_from_iter(binds.iter()), |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, Option<String>>(1)?,
@@ -311,6 +366,335 @@ pub fn import_slice(
         let n_nemo: i64 = emb_nemo.query_row([&chunk_id], |r| r.get(0))?;
         if n_nemo > 0 {
             rec.embedding_linked_nemotron += 1;
+        }
+    }
+
+    if !rec.reconciles() {
+        return Err(BackfillError::ReconciliationFailed(rec));
+    }
+    Ok(rec)
+}
+
+/// The durable checkpoint for [`import_all`]: written after
+/// every batch's store fsync, atomically (tmp file + fsync +
+/// rename + directory fsync). It records exactly the store
+/// prefix that is durable — record count, byte length, and the
+/// last source chunk consumed — so a killed run resumes from
+/// the checkpoint and nothing else. Recovery is intrinsic to
+/// the binary: re-running the same command verifies the store
+/// against the checkpoint, truncates any un-checkpointed tail
+/// (see [`mneme_raw::RawAppender::open_recovering`]), and
+/// continues. No external supervisor is involved or needed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Checkpoint {
+    pub version: u32,
+    pub records: u64,
+    pub bytes: u64,
+    pub last_chunk_id: String,
+    pub batches: u64,
+}
+
+pub fn checkpoint_path(store_dir: &Path) -> std::path::PathBuf {
+    store_dir.join("checkpoint.json")
+}
+
+pub fn read_checkpoint(store_dir: &Path) -> Result<Option<Checkpoint>, BackfillError> {
+    let p = checkpoint_path(store_dir);
+    if !p.exists() {
+        return Ok(None);
+    }
+    let raw = std::fs::read_to_string(&p)
+        .map_err(|e| BackfillError::Store(format!("read checkpoint: {e}")))?;
+    let cp: Checkpoint = serde_json::from_str(&raw)
+        .map_err(|e| BackfillError::Store(format!("parse checkpoint: {e}")))?;
+    if cp.version != 1 {
+        return Err(BackfillError::Store(format!(
+            "checkpoint version {} not understood",
+            cp.version
+        )));
+    }
+    Ok(Some(cp))
+}
+
+fn write_checkpoint(store_dir: &Path, cp: &Checkpoint) -> Result<(), BackfillError> {
+    let tmp = store_dir.join("checkpoint.json.tmp");
+    {
+        let mut f = std::fs::File::create(&tmp)
+            .map_err(|e| BackfillError::Store(format!("create checkpoint tmp: {e}")))?;
+        use std::io::Write;
+        let json = serde_json::to_string(cp)
+            .map_err(|e| BackfillError::Store(format!("serialize checkpoint: {e}")))?;
+        writeln!(f, "{json}")
+            .map_err(|e| BackfillError::Store(format!("write checkpoint: {e}")))?;
+        f.sync_all()
+            .map_err(|e| BackfillError::Store(format!("sync checkpoint: {e}")))?;
+    }
+    std::fs::rename(&tmp, checkpoint_path(store_dir))
+        .map_err(|e| BackfillError::Store(format!("rename checkpoint: {e}")))?;
+    std::fs::File::open(store_dir)
+        .and_then(|d| d.sync_all())
+        .map_err(|e| BackfillError::Store(format!("sync store dir: {e}")))?;
+    Ok(())
+}
+
+/// Import the ENTIRE remaining corpus into the store in one
+/// process: one store open, one id scan, batched buffered
+/// appends, one fsync + atomic checkpoint per batch, and one
+/// set-based embedding-linkage pass per batch.
+///
+/// This replaces the per-slice invocation shape (which re-paid
+/// a full store parse per 10,000 records and an fsync per
+/// record through `RawStore::put`). Resume semantics: if a
+/// checkpoint exists, the store is recovered to it and the
+/// import continues after `last_chunk_id`; if none exists
+/// (a store written by the slice importer), the resume anchor
+/// is derived from the last record's provenance after a full
+/// id scan, and an initial checkpoint is written before any
+/// new record is appended.
+pub fn import_all(
+    db_path: &Path,
+    store_dir: &Path,
+    batch: u64,
+    max_rows: Option<u64>,
+) -> Result<Reconciliation, BackfillError> {
+    use mneme_raw::{AppendOutcome, RawAppender};
+    let _writer_lock = WriterLock::acquire(store_dir)?;
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.pragma_update(None, "query_only", "ON")?;
+
+    let existing = read_checkpoint(store_dir)?;
+    let (mut appender, recovered_bytes) = match &existing {
+        Some(cp) => RawAppender::open_recovering(store_dir, cp.records)
+            .map_err(|e| BackfillError::Store(e.to_string()))?,
+        None => RawAppender::open(store_dir)
+            .map_err(|e| BackfillError::Store(e.to_string()))?,
+    };
+    if recovered_bytes > 0 {
+        println!("recovery: truncated {recovered_bytes} un-checkpointed bytes from the log tail");
+    }
+    let mut anchor: Option<String> = match &existing {
+        Some(cp) => {
+            if appender.bytes() != cp.bytes {
+                return Err(BackfillError::Store(format!(
+                    "checkpoint byte count {} does not match recovered log length {}",
+                    cp.bytes,
+                    appender.bytes()
+                )));
+            }
+            println!(
+                "resume: checkpoint records={} batches={} last_chunk={}",
+                cp.records, cp.batches, cp.last_chunk_id
+            );
+            Some(cp.last_chunk_id.clone())
+        }
+        None => {
+            let a = match appender.last_provenance() {
+                Some(p) => Some(
+                    p.strip_prefix("ouroboros:chunk:")
+                        .ok_or_else(|| {
+                            BackfillError::Store(format!(
+                                "store's last record provenance {p:?} is not an ouroboros chunk ref; refusing to guess a resume anchor"
+                            ))
+                        })?
+                        .to_string(),
+                ),
+                None => None,
+            };
+            println!(
+                "bootstrap: no checkpoint; scanned store records={} anchor={:?}",
+                appender.records(),
+                a
+            );
+            if let Some(id) = &a {
+                write_checkpoint(
+                    store_dir,
+                    &Checkpoint {
+                        version: 1,
+                        records: appender.records(),
+                        bytes: appender.bytes(),
+                        last_chunk_id: id.clone(),
+                        batches: 0,
+                    },
+                )?;
+            }
+            a
+        }
+    };
+    let mut batches_done: u64 = existing.as_ref().map(|c| c.batches).unwrap_or(0);
+
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.source_id, c.text, c.sha256, s.kind, s.name, s.observed_at \
+         FROM chunks c LEFT JOIN sources s ON s.id = c.source_id \
+         WHERE c.id > ?1 ORDER BY c.id LIMIT ?2",
+    )?;
+    let mut rec = Reconciliation {
+        rows_read: 0,
+        stored: 0,
+        replayed: 0,
+        refused: 0,
+        refused_null_text: 0,
+        refused_sha_mismatch: 0,
+        refused_store_error: 0,
+        embedding_linked_any: 0,
+        embedding_linked_nemotron: 0,
+        sha_verified: 0,
+    };
+    let mut emb_stmt = conn.prepare(
+        "SELECT e.chunk_id, e.config FROM embeddings e \
+         WHERE e.chunk_id IN (SELECT id FROM chunks WHERE id > ?1 AND id <= ?2)",
+    )?;
+    loop {
+        let batch_start = std::time::Instant::now();
+        let batch_anchor_before = anchor.clone();
+        let this_batch = match max_rows {
+            Some(cap) => {
+                let remaining = cap.saturating_sub(rec.rows_read);
+                if remaining == 0 {
+                    break;
+                }
+                batch.min(remaining)
+            }
+            None => batch,
+        };
+        let rows: Vec<(
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = {
+            let mapped = stmt.query_map(
+                rusqlite::params![anchor.as_deref().unwrap_or(""), this_batch as i64],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                    ))
+                },
+            )?;
+            let mut v = Vec::new();
+            for row in mapped {
+                v.push(row?);
+            }
+            v
+        };
+        if rows.is_empty() {
+            break;
+        }
+        let mut last_id = anchor.clone();
+        let mut batch_chunk_ids: Vec<String> = Vec::new();
+        for (chunk_id, source_id, text, sha, kind, name, observed) in &rows {
+            rec.rows_read += 1;
+            last_id = Some(chunk_id.clone());
+            let text = match text {
+                Some(t) => t,
+                None => {
+                    rec.refused += 1;
+                    rec.refused_null_text += 1;
+                    continue;
+                }
+            };
+            let digest = hex::encode(Sha256::digest(text.as_bytes()));
+            if let Some(expected) = sha.as_deref() {
+                if !expected.is_empty() && expected != digest {
+                    rec.refused += 1;
+                    rec.refused_sha_mismatch += 1;
+                    continue;
+                }
+            }
+            let new = NewRawRecord {
+                source_kind: map_source_kind(kind.as_deref()),
+                speaker: name
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .or_else(|| source_id.clone())
+                    .unwrap_or_else(|| "ouroboros".to_string()),
+                session_id: source_id.clone().unwrap_or_default(),
+                ts_observed_ms: parse_observed_ms(observed.as_deref()),
+                ts_valid_ms: None,
+                text: text.clone().into_bytes(),
+                provenance_ref: format!("ouroboros:chunk:{chunk_id}"),
+                scope: "user".to_string(),
+            };
+            match appender.append(new) {
+                Ok(AppendOutcome::Stored) => {
+                    rec.stored += 1;
+                    rec.sha_verified += 1;
+                    batch_chunk_ids.push(chunk_id.clone());
+                }
+                Ok(AppendOutcome::Replay) => {
+                    rec.replayed += 1;
+                    rec.sha_verified += 1;
+                    batch_chunk_ids.push(chunk_id.clone());
+                }
+                Err(_) => {
+                    rec.refused += 1;
+                    rec.refused_store_error += 1;
+                }
+            }
+        }
+        // Embedding linkage for this batch's stored/replayed
+        // chunks: ONE set-based range pass over the embeddings
+        // index, filtered to this batch's imported ids. (A temp
+        // table join would be the textbook shape, but the corpus
+        // connection is read-only and refuses temp writes; this
+        // streaming pass is read-only safe.) Replaces the old
+        // loop's two COUNT queries per record.
+        if !batch_chunk_ids.is_empty() {
+            let batch_ids: std::collections::HashSet<&str> =
+                batch_chunk_ids.iter().map(|s| s.as_str()).collect();
+            let mut any: std::collections::HashSet<String> = std::collections::HashSet::new();
+            let mut nemo: std::collections::HashSet<String> = std::collections::HashSet::new();
+            let mut emb_rows = emb_stmt.query(rusqlite::params![
+                batch_anchor_before.as_deref().unwrap_or(""),
+                last_id.as_deref().unwrap_or("")
+            ])?;
+            while let Some(r) = emb_rows.next()? {
+                let cid: String = r.get(0)?;
+                if !batch_ids.contains(cid.as_str()) {
+                    continue;
+                }
+                let config: String = r.get(1)?;
+                if config.contains("nemotron-3.5-embed-1b") {
+                    nemo.insert(cid.clone());
+                }
+                any.insert(cid);
+            }
+            rec.embedding_linked_any += any.len() as u64;
+            rec.embedding_linked_nemotron += nemo.len() as u64;
+        }
+        appender
+            .sync()
+            .map_err(|e| BackfillError::Store(e.to_string()))?;
+        anchor = last_id;
+        batches_done += 1;
+        write_checkpoint(
+            store_dir,
+            &Checkpoint {
+                version: 1,
+                records: appender.records(),
+                bytes: appender.bytes(),
+                last_chunk_id: anchor.clone().unwrap_or_default(),
+                batches: batches_done,
+            },
+        )?;
+        let secs = batch_start.elapsed().as_secs_f64();
+        println!(
+            "batch {batches_done}: rows={} stored_total={} store_records={} batch_secs={secs:.2} rows_per_s={:.0}",
+            rows.len(),
+            rec.stored,
+            appender.records(),
+            rows.len() as f64 / secs
+        );
+        if (rows.len() as u64) < this_batch {
+            break;
         }
     }
 

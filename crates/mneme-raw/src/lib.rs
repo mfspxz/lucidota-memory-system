@@ -255,6 +255,259 @@ impl RawStore {
     }
 }
 
+/// Outcome of a batched append (see [`RawAppender`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppendOutcome {
+    Stored,
+    Replay,
+}
+
+/// A batched, append-only writer over the same `records.jsonl`
+/// format [`RawStore`] maintains, built for bulk import.
+///
+/// Why this exists next to `RawStore`: `RawStore::put` opens the
+/// log and fsyncs on EVERY record — the right durability shape
+/// for one-off writes, and a hard throughput ceiling for bulk
+/// transfer. `RawAppender` instead:
+///
+/// - scans the log ONCE on open, keeping only the id set (not
+///   every record), so open cost and memory stay flat in record
+///   size;
+/// - appends through one buffered writer — no per-record file
+///   open, no per-record fsync;
+/// - makes durability explicit and batched: nothing appended is
+///   durable until [`RawAppender::sync`] returns. The caller
+///   pairs each sync with its own atomic checkpoint, and
+///   recovery ([`RawAppender::open_recovering`]) truncates the
+///   log back to the checkpointed record count, so after
+///   recovery the file is exactly the checkpointed prefix —
+///   recovery is a property of the writer, not of any external
+///   supervisor.
+///
+/// Record format, content ids, and replay semantics are
+/// identical to `RawStore`'s: a record whose content id is
+/// already present is a replay and appends nothing.
+pub struct RawAppender {
+    ids: std::collections::HashSet<String>,
+    writer: std::io::BufWriter<File>,
+    records: u64,
+    bytes: u64,
+    last_provenance: Option<String>,
+}
+
+/// Extract a record id from one log line. Lines written by this
+/// crate serialize `id` as the first field, so the common path
+/// is a prefix scan; any other shape falls back to a full parse.
+/// Returns None when the line carries no readable id (a torn
+/// tail from a crash mid-append is the expected case).
+fn scan_line_id(line: &[u8]) -> Option<String> {
+    const PREFIX: &[u8] = b"{\"id\":\"";
+    if line.starts_with(PREFIX) && line.len() >= PREFIX.len() + 64 {
+        let cand = &line[PREFIX.len()..PREFIX.len() + 64];
+        if cand.iter().all(|b| b.is_ascii_hexdigit()) {
+            return String::from_utf8(cand.to_vec()).ok();
+        }
+    }
+    serde_json::from_slice::<RawRecord>(line).ok().map(|r| r.id)
+}
+
+impl RawAppender {
+    /// Open the store in `dir` with no checkpoint: the whole log
+    /// must be valid (every line yields an id); a torn final
+    /// line is truncated and reported in the returned recovery
+    /// count. Used to bootstrap onto a store written by
+    /// `RawStore::put` (which fsynced every record).
+    pub fn open(dir: &Path) -> Result<(Self, u64), RawError> {
+        Self::open_inner(dir, None)
+    }
+
+    /// Open the store in `dir` recovering to `checkpoint_records`:
+    /// the log must hold at least that many valid records; any
+    /// records past the checkpoint (synced but never
+    /// checkpointed, or a torn tail) are truncated, leaving
+    /// exactly the checkpointed prefix. Fewer valid records than
+    /// the checkpoint is data loss and is refused loudly.
+    pub fn open_recovering(dir: &Path, checkpoint_records: u64) -> Result<(Self, u64), RawError> {
+        Self::open_inner(dir, Some(checkpoint_records))
+    }
+
+    fn open_inner(
+        dir: &Path,
+        checkpoint: Option<u64>,
+    ) -> Result<(Self, u64), RawError> {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| RawError::Store(format!("create {}: {e}", dir.display())))?;
+        let log = dir.join("records.jsonl");
+        let mut ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut extra_ids: Vec<String> = Vec::new();
+        let mut kept: u64 = 0;
+        let mut kept_bytes: u64 = 0;
+        let mut last_kept_line: Vec<u8> = Vec::new();
+        let mut recovered_bytes: u64 = 0;
+        if log.exists() {
+            let f = File::open(&log)
+                .map_err(|e| RawError::Store(format!("open {}: {e}", log.display())))?;
+            let mut reader = std::io::BufReader::new(f);
+            let mut total_bytes: u64 = 0;
+            loop {
+                let mut raw: Vec<u8> = Vec::new();
+                let n = std::io::BufRead::read_until(&mut reader, b'\n', &mut raw)
+                    .map_err(|e| RawError::Store(format!("read log: {e}")))?;
+                if n == 0 {
+                    break;
+                }
+                let has_newline = raw.ends_with(b"\n");
+                let line: &[u8] = if has_newline { &raw[..raw.len() - 1] } else { &raw[..] };
+                total_bytes += n as u64;
+                if line.is_empty() {
+                    continue;
+                }
+                match scan_line_id(line) {
+                    Some(id) => {
+                        let within = checkpoint.map(|c| kept < c).unwrap_or(true);
+                        if within {
+                            ids.insert(id);
+                            kept += 1;
+                            kept_bytes = total_bytes;
+                            last_kept_line = line.to_vec();
+                        } else {
+                            extra_ids.push(id);
+                        }
+                    }
+                    None => {
+                        // An unreadable line is only acceptable as
+                        // a torn tail: final line, no newline, and
+                        // every checkpointed record already seen.
+                        let at_checkpoint =
+                            checkpoint.map(|c| kept == c).unwrap_or(false);
+                        if !has_newline && (checkpoint.is_none() || at_checkpoint) {
+                            recovered_bytes = n as u64;
+                            break;
+                        }
+                        return Err(RawError::Store(format!(
+                            "log line {} has no readable id and is not a torn tail",
+                            kept + extra_ids.len() as u64 + 1
+                        )));
+                    }
+                }
+            }
+            if let Some(c) = checkpoint {
+                if kept < c {
+                    return Err(RawError::Store(format!(
+                        "checkpoint claims {c} records but the log holds only {kept} valid ones"
+                    )));
+                }
+                for id in &extra_ids {
+                    if ids.contains(id) {
+                        return Err(RawError::Store(format!(
+                            "record id {id} appears both within and past the checkpoint; log violates the writer invariant"
+                        )));
+                    }
+                }
+                let excess = total_bytes - recovered_bytes - kept_bytes;
+                if excess > 0 {
+                    recovered_bytes += excess;
+                }
+            }
+            if recovered_bytes > 0 {
+                let wf = OpenOptions::new()
+                    .write(true)
+                    .open(&log)
+                    .map_err(|e| RawError::Store(format!("open for recovery {}: {e}", log.display())))?;
+                wf.set_len(kept_bytes)
+                    .map_err(|e| RawError::Store(format!("truncate log: {e}")))?;
+                wf.sync_data()
+                    .map_err(|e| RawError::Store(format!("sync truncated log: {e}")))?;
+            }
+        }
+        let last_provenance = if last_kept_line.is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::from_slice::<RawRecord>(&last_kept_line)
+                    .map_err(|e| RawError::Store(format!("parse last kept line: {e}")))?
+                    .provenance_ref,
+            )
+        };
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .map_err(|e| RawError::Store(format!("open append {}: {e}", log.display())))?;
+        Ok((
+            Self {
+                ids,
+                writer: std::io::BufWriter::with_capacity(1 << 20, file),
+                records: kept,
+                bytes: kept_bytes,
+                last_provenance,
+            },
+            recovered_bytes,
+        ))
+    }
+
+    /// Append one record through the batch buffer. Durable only
+    /// after [`RawAppender::sync`].
+    pub fn append(&mut self, new: NewRawRecord) -> Result<AppendOutcome, RawError> {
+        new.validate()?;
+        let id = new.content_id();
+        if self.ids.contains(&id) {
+            return Ok(AppendOutcome::Replay);
+        }
+        let provenance = new.provenance_ref.clone();
+        let rec = RawRecord {
+            id: id.clone(),
+            source_kind: new.source_kind,
+            speaker: new.speaker,
+            session_id: new.session_id,
+            ts_observed_ms: new.ts_observed_ms,
+            ts_valid_ms: new.ts_valid_ms,
+            text: new.text,
+            provenance_ref: new.provenance_ref,
+            scope: new.scope,
+        };
+        let line = serde_json::to_string(&rec)
+            .map_err(|e| RawError::Store(format!("serialize: {e}")))?;
+        self.writer
+            .write_all(line.as_bytes())
+            .and_then(|_| self.writer.write_all(b"\n"))
+            .map_err(|e| RawError::Store(format!("append: {e}")))?;
+        self.ids.insert(id);
+        self.records += 1;
+        self.bytes += line.len() as u64 + 1;
+        self.last_provenance = Some(provenance);
+        Ok(AppendOutcome::Stored)
+    }
+
+    /// Flush the buffer and fsync: everything appended so far is
+    /// durable when this returns.
+    pub fn sync(&mut self) -> Result<(), RawError> {
+        self.writer
+            .flush()
+            .map_err(|e| RawError::Store(format!("flush: {e}")))?;
+        self.writer
+            .get_ref()
+            .sync_data()
+            .map_err(|e| RawError::Store(format!("sync: {e}")))?;
+        Ok(())
+    }
+
+    /// Records currently in the log (scanned + appended).
+    pub fn records(&self) -> u64 {
+        self.records
+    }
+
+    /// Log length in bytes, in step with `records`.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Provenance ref of the last record in the log, if any.
+    pub fn last_provenance(&self) -> Option<&str> {
+        self.last_provenance.as_deref()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,6 +613,54 @@ mod tests {
             store2.erase(&rec.id),
             Err(RawError::ErasureRefused(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn appender_batches_and_recovers_to_checkpoint() {
+        let dir = tmpdir("appender");
+        let (mut app, recovered) = RawAppender::open(&dir).unwrap();
+        assert_eq!(recovered, 0);
+        assert_eq!(app.append(sample()).unwrap(), AppendOutcome::Stored);
+        assert_eq!(app.append(sample()).unwrap(), AppendOutcome::Replay);
+        let mut second = sample();
+        second.session_id = "s2".into();
+        second.text = b"second record".to_vec();
+        assert_eq!(app.append(second.clone()).unwrap(), AppendOutcome::Stored);
+        app.sync().unwrap();
+        assert_eq!(app.records(), 2);
+        let checkpoint_records = app.records();
+        let checkpoint_bytes = app.bytes();
+        drop(app);
+        // An un-checkpointed third record lands, then "crashes".
+        let (mut app2, _) = RawAppender::open(&dir).unwrap();
+        let mut third = sample();
+        third.session_id = "s3".into();
+        third.text = b"third record".to_vec();
+        assert_eq!(app2.append(third).unwrap(), AppendOutcome::Stored);
+        app2.sync().unwrap();
+        assert_eq!(app2.records(), 3);
+        drop(app2);
+        // Recovery to the checkpoint truncates the third record;
+        // the log is exactly the checkpointed prefix again.
+        let (mut app3, recovered3) =
+            RawAppender::open_recovering(&dir, checkpoint_records).unwrap();
+        assert!(recovered3 > 0);
+        assert_eq!(app3.records(), checkpoint_records);
+        assert_eq!(app3.bytes(), checkpoint_bytes);
+        // The truncated record can be appended again (it was
+        // never checkpointed, so it is not a replay).
+        let mut third = sample();
+        third.session_id = "s3".into();
+        third.text = b"third record".to_vec();
+        assert_eq!(app3.append(third).unwrap(), AppendOutcome::Stored);
+        app3.sync().unwrap();
+        drop(app3);
+        // And the plain store reads all three back byte-exact.
+        let store = RawStore::open(&dir).unwrap();
+        assert_eq!(store.len(), 3);
+        // A checkpoint beyond the log's valid records is refused.
+        assert!(RawAppender::open_recovering(&dir, 99).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
