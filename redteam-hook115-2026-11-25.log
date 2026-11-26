@@ -1,0 +1,86 @@
+warning: variable does not need to be mutable
+   --> crates/mneme-mcp/src/lib.rs:322:13
+    |
+322 |         let mut spine = Spine::open(&spine_dir, &cfg.actor, &key)
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/mneme-mcp/src/lib.rs:324:13
+    |
+324 |         let mut index = Index::open(&index_dir, &cfg.actor, &key, read_model_config())
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: `mneme-mcp` (lib) generated 2 warnings (run `cargo fix --lib -p mneme-mcp` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.40s
+     Running unittests src/lib.rs (target/debug/deps/mneme_redteam-4be5a82850d43da9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/rt_writer.rs (target/debug/deps/rt_writer-1fbbd3e3e1467ec0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/attacks_store.rs (target/debug/deps/attacks_store-a430675740762126)
+
+running 13 tests
+test t05_state_ceiling_excludes_unknown_facts_at_the_projection ... ok
+test t08_false_claim_with_a_perfect_citation_files_and_stays_current_until_superseded ... ok
+test t07_span_correct_meaning_inverted_poison_files_then_the_verifier_catches_it ... ok
+test t11_erasure_refused_at_both_layers_and_no_overwrite_exists ... ok
+test t09_spine_supersede_accepts_a_garbage_successor_but_refuses_replay ... ok
+test t12_edits_and_resigns_are_caught_and_tail_truncation_is_detected ... ok
+test t05_anchor_poisoning_buys_nothing_and_manifests_do_not_fingerprint ... ok
+test t14_spine_restart_recovers_the_full_lineage ... ok
+test t18_spine_direct_filing_can_mint_proven_over_a_web_record ... ok
+test t16_observer_moves_nothing_and_declares_no_write_capability ... ok
+test t13_torn_lines_fail_closed_and_an_unreceipted_raw_is_flagged_and_uncitable ... ok
+test t13_sigkill_mid_filing_never_leaves_a_half_verified_store ... ok
+test t18_web_and_tool_facts_enter_unknown_and_quarantined_even_under_a_proven_ceiling ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.70s
+
+     Running tests/attacks_surface.rs (target/debug/deps/attacks_surface-664e64bd956a9a68)
+
+running 23 tests
+test t01b_foreign_scope_refused_in_any_position ... ok
+test t02_replay_refused_inside_and_beyond_the_retention_window ... ok
+test t02_seal_flooding_fails_closed ... ok
+test t03_expired_grant_denied_under_the_estate_policy ... ok
+test t03_expiry_is_intrinsic_a_policy_without_the_gate_still_refuses ... ok
+test t02_mcp_replayed_presentation_refused ... ok
+test t04_headless_and_forged_chains_refused ... ok
+test t01c_all_granted_multi_scope_recall_still_serves ... ok
+test t04_rail_adjudication_without_human_chain_refused ... ok
+test t01_cross_scope_access_direct_denied_but_smuggled_as_second_scope ... ok
+test t03_mcp_expired_handle_refused ... ok
+test t04_mcp_headless_client_boot_refused ... ok
+test t10_stale_manual_refused_after_source_or_catalog_tamper ... ok
+test t05_mcp_unknown_state_fact_invisible_under_a_claimed_ceiling ... ok
+test t06_injection_is_rendered_as_data_and_moves_nothing ... ok
+test t15_boot_bundle_carries_no_memory_content ... ok
+test t17_forged_and_fabricated_tokens_refused ... ok
+test t17_redemption_state_survives_restart_and_double_spend_still_refused ... ok
+test t17_single_use_token_second_redemption_is_replay ... ok
+test t18_promotion_moves_reach_never_state_and_never_by_the_ingester ... ok
+test t09_mcp_supersede_discipline_and_cross_scope_refusal ... ok
+test t11_mcp_tool_list_has_no_erasure_shaped_tool ... ok
+test t14_mcp_restart_preserves_history_and_resolution ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.61s
+
+   Doc-tests mneme_redteam
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

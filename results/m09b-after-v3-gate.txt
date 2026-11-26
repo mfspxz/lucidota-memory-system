@@ -1,0 +1,10 @@
+# WO-M09 / D13 GATE RUN — Blind-Estate v3 (frozen 2026-11-24T14:54:26Z), single scored run, 2026-11-25T17:2xZ (never-done-memory hook worker)
+# v3 sha256 37c1eed2ca6670393f36e43b9839a63c17b699341b473015bed467c09396fcbb (matches FREEZE.json + FROZEN.sha256, verified before the run); model sha256 537ece51d8a3b411f31a5077f47ec877b99707fe645ad1390025b08a101a6358 (crates/mneme-head/model/change-head-v2.json, the shipped head from the v2 final check)
+# Command: cargo run -p mneme-head --example score_combined -- blind-estate/v3/test.json crates/mneme-head/model/change-head-v2.json (exit 0)
+# GATE VERDICT (SPEC WO-M09: beat rules on changes caught with NO rise in wrong retirements): NOT MET on v3 — combined recall 32.1% beats rules-only 11.9%, but wrong retirements rose 9 -> 15.
+change detection on blind-estate/v3/test.json
+  rules-only : recall  11.9% [  6.6– 20.5]  (10/84)  precision  43.5% [ 25.6– 63.2]  (10/23)  wrong retirements 9
+  combined (as shipped) : recall  32.1% [ 23.1– 42.7]  (27/84)  precision  50.9% [ 37.9– 63.9]  (27/53)  wrong retirements 15
+  head: 58 escalations decided — 31 supersede (18 correct, 13 wrong), 4 coexist, 33 abstain (0 guard refusals)
+  review: 1582 cases routed — 10 supersede (7 correct, 3 wrong), 3 coexist, 1569 abstain
+  head speed: 103.5 µs per decided pair

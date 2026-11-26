@@ -1,0 +1,338 @@
+   Compiling mneme-raw v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-raw)
+   Compiling mneme-spine v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-spine)
+   Compiling mneme-index v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-index)
+   Compiling mneme-perspective v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-perspective)
+   Compiling mneme-verify v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-verify)
+   Compiling mneme-consolidate v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-consolidate)
+   Compiling mneme-conflict v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-conflict)
+   Compiling mneme-bench v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-bench)
+   Compiling mneme-observer v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-observer)
+   Compiling mneme-rail v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-rail)
+   Compiling mneme-folders v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-folders)
+   Compiling mneme-write v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-write)
+   Compiling mneme-mcp v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-mcp)
+warning: variable does not need to be mutable
+   --> crates/mneme-mcp/src/lib.rs:322:13
+    |
+322 |         let mut spine = Spine::open(&spine_dir, &cfg.actor, &key)
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/mneme-mcp/src/lib.rs:324:13
+    |
+324 |         let mut index = Index::open(&index_dir, &cfg.actor, &key, read_model_config())
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: `mneme-mcp` (lib) generated 2 warnings (run `cargo fix --lib -p mneme-mcp` to apply 2 suggestions)
+   Compiling mneme-head v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-head)
+   Compiling comms-receipt-bridge v0.1.0 (/home/hatch/workspace/memory-system/crates/comms-receipt-bridge)
+   Compiling mneme-redteam v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-redteam)
+   Compiling mneme-backfill v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-backfill)
+warning: unused variable: `b`
+   --> crates/mneme-backfill/src/lib.rs:184:9
+    |
+184 |     let b = s.as_bytes();
+    |         ^ help: if this is intentional, prefix it with an underscore: `_b`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mneme-backfill` (lib) generated 1 warning (run `cargo fix --lib -p mneme-backfill` to apply 1 suggestion)
+   Compiling comms-lane v0.1.0 (/home/hatch/workspace/memory-system/crates/comms-lane)
+   Compiling organelle-host v1.0.0 (/home/hatch/workspace/organelles/crates/organelle-host)
+   Compiling mneme-lessons v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-lessons)
+   Compiling ref-mem0-client v1.0.0 (/home/hatch/workspace/organelles/crates/ref-mem0-client)
+   Compiling mneme-mem0-compare v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-mem0-compare)
+warning: unused imports: `Question` and `Scenario`
+  --> crates/mneme-mem0-compare/src/main.rs:28:80
+   |
+28 | use mneme_bench::dataset::{ingest_order, load_set, replaced_ever, truth_pairs, Question, Scenario};
+   |                                                                                ^^^^^^^^  ^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `BTreeSet`
+  --> crates/mneme-mem0-compare/src/main.rs:35:34
+   |
+35 | use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+   |                                  ^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> crates/mneme-mem0-compare/src/main.rs:627:17
+    |
+627 |             let mut run_variant = |variant: &str| -> Vec<String> {
+    |                 ----^^^^^^^^^^^
+    |                 |
+    |                 help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mneme-mem0-compare` (bin "mneme-mem0-compare" test) generated 3 warnings (run `cargo fix --bin "mneme-mem0-compare" -p mneme-mem0-compare --tests` to apply 3 suggestions)
+warning: value assigned to `now` is never read
+   --> crates/comms-lane/tests/lane_tests.rs:161:19
+    |
+161 |     let mut now = 0u64;
+    |                   ^^^^ this value is reassigned later and never used
+...
+164 |         now = round * 100;
+    |         ----------------- `now` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `comms-lane` (test "lane_tests") generated 1 warning
+   Compiling mneme-demo13 v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-demo13)
+warning: `mneme-mcp` (lib test) generated 2 warnings (2 duplicates)
+warning: variable does not need to be mutable
+   --> crates/mneme-rail/tests/rail_persistence.rs:101:9
+    |
+101 |     let mut issue_cross = |rail: &mut Rail<MemoryBackend>| {
+    |         ----^^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mneme-rail` (test "rail_persistence") generated 1 warning (run `cargo fix --test "rail_persistence" -p mneme-rail` to apply 1 suggestion)
+   Compiling mneme-demo v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-demo)
+warning: unused variable: `tamper_ok`
+   --> crates/mneme-demo/src/main.rs:394:9
+    |
+394 |     let tamper_ok = prop(tamper_refused && refusal_receipt);
+    |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_tamper_ok`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `span_ok`
+   --> crates/mneme-demo/src/main.rs:403:9
+    |
+403 |     let span_ok = prop(
+    |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_span_ok`
+
+warning: unused variable: `interval_ok`
+   --> crates/mneme-demo/src/main.rs:420:9
+    |
+420 |     let interval_ok = prop(!close_at.is_null() && step_pass[7] && step_pass[8]);
+    |         ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_interval_ok`
+
+warning: unused variable: `conflict_ok`
+   --> crates/mneme-demo/src/main.rs:432:9
+    |
+432 |     let conflict_ok = prop(step_pass[10] && conflict_recs == 1 && !verdict.is_null());
+    |         ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_conflict_ok`
+
+warning: unused variable: `obs_ok`
+   --> crates/mneme-demo/src/main.rs:445:9
+    |
+445 |     let obs_ok = prop(report.ok && step_pass[12]);
+    |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_obs_ok`
+
+warning: unused variable: `receipts_ok`
+   --> crates/mneme-demo/src/main.rs:454:9
+    |
+454 |     let receipts_ok = prop(envelopes == kinds_sum && kinds_sum > 0 && chain["ok"] == true && verify_body["manifest_chain"]["verifie...
+    |         ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_receipts_ok`
+
+warning: unused variable: `restart_ok`
+   --> crates/mneme-demo/src/main.rs:462:9
+    |
+462 |     let restart_ok = prop(step_pass[14] && pre_hash == post_hash && !ev(8)["recall_after"].as_array().map(|a| a.is_empty()).unwrap_...
+    |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_restart_ok`
+
+warning: unused variable: `chain100`
+   --> crates/mneme-demo/src/main.rs:467:9
+    |
+467 |     let chain100 = prop(step_pass[15] && report.chain.ok && report.chain.first_error.is_none() && report.witness.ok);
+    |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_chain100`
+
+warning: unused variable: `obs_surface_ok`
+   --> crates/mneme-demo/src/main.rs:477:9
+    |
+477 |     let obs_surface_ok = prop(write_methods == 0 && planted_typed_err && mneme_observer::role_attestation().may_never_do == "write ...
+    |         ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_obs_surface_ok`
+
+warning: unused variable: `corpus_ok`
+   --> crates/mneme-demo/src/main.rs:495:9
+    |
+495 |     let corpus_ok = prop(raw_opens == 0 && total_opens > 0);
+    |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_corpus_ok`
+
+warning: unused variable: `span_ok`
+   --> crates/mneme-demo/src/main.rs:518:9
+    |
+518 |     let span_ok = prop(total_resolved == total_cited && reconcile["ok"] == true);
+    |         ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_span_ok`
+
+warning: unused variable: `node_count`
+   --> crates/mneme-demo/src/main.rs:539:9
+    |
+539 |     let node_count = diagram.matches('[').count() - 1; // minus the mermaid fence bracket count correction below
+    |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_node_count`
+
+warning: unused variable: `diagram_ok`
+   --> crates/mneme-demo/src/main.rs:543:9
+    |
+543 |     let diagram_ok = prop(file_nodes == members.len() && !members.is_empty());
+    |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_diagram_ok`
+
+warning: field `attempted` is never read
+   --> crates/mneme-demo/src/main.rs:154:25
+    |
+154 |     NoWriteCapability { attempted: String },
+    |     -----------------   ^^^^^^^^^
+    |     |
+    |     field in this variant
+    |
+    = note: `ObserverWriteError` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mneme-demo` (bin "mneme-demo" test) generated 14 warnings (run `cargo fix --bin "mneme-demo" -p mneme-demo --tests` to apply 13 suggestions)
+warning: `mneme-demo` (bin "mneme-demo") generated 14 warnings (14 duplicates)
+warning: unused import: `MemorySystem`
+  --> crates/mneme-bench/examples/contradiction_curve.rs:16:41
+   |
+16 | use mneme_bench::systems::{make_system, MemorySystem};
+   |                                         ^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mneme-bench` (example "contradiction_curve") generated 1 warning
+   Compiling mneme-filter v0.1.0 (/home/hatch/workspace/memory-system/crates/mneme-filter)
+warning: variable does not need to be mutable
+   --> crates/mneme-spine/tests/msx_drills.rs:103:9
+    |
+103 |     let mut spine = Spine::open(&dest, "msx-drill", &KEY).unwrap();
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mneme-spine` (test "msx_drills") generated 1 warning (run `cargo fix --test "msx_drills" -p mneme-spine` to apply 1 suggestion)
+warning: `mneme-backfill` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 22s
+     Running unittests src/lib.rs (target/debug/deps/comms_identity-de4f330cecfd5cfd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/interop_vectors.rs (target/debug/deps/interop_vectors-085f2a0275c53357)
+
+running 6 tests
+test identity_and_destination_vectors_match_python_rns ... ok
+test identity_persistence_round_trip ... ok
+test rns_core_dependency_agrees_on_hashes ... ok
+test x25519_agreement_matches_python_rns ... ok
+test ratchet_rotation_and_id ... ok
+test announce_signature_and_wire_bytes_match_python_rns ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/debug/deps/comms_lane-b6e95b105ff5193e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/dogfood.rs (target/debug/deps/dogfood-20e4b0918d20d7c4)
+
+running 1 test
+test boot_and_observer_exchange_over_lane_and_channel ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+
+     Running tests/lane_tests.rs (target/debug/deps/lane_tests-f112c5f47cc6c8d8)
+
+running 7 tests
+test anti_starvation_pacing_and_promotion ... ok
+test pacing_bucket_bounds_dispatch ... ok
+test retry_deprioritises_then_discards_but_never_deletes ... ok
+test lane_isolation_shadow_saturation_does_not_delay_fast ... ok
+test zack_preset_reproduces_his_auto_lane_decisions ... ok
+test store_and_forward_survives_restart_with_receipts ... ok
+test no_policy_in_lane_source ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/comms_link-5d9d554fc19e3010)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/link_tests.rs (target/debug/deps/link_tests-259f3b60f0618316)
+
+running 5 tests
+test handshake_rejects_a_forged_proof ... ok
+test channel_retries_exhausted_tears_down_never_stalls ... ok
+test stale_link_tears_down ... ok
+test resource_transfers_intact_and_fails_closed ... ok
+test channel_delivers_in_order_over_a_hostile_interface ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (target/debug/deps/comms_receipt_bridge-3e05a391d7275aa4)
+
+running 1 test
+test tests::chain_appends_and_verifies_across_reopen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/comms_transport-9d4c762e328000b4)
+
+running 3 tests
+test tests::rns_addressing_matches_profile ... ok
+test tests::announce_teaches_path_and_data_follows_it ... ok
+test tests::unverified_announce_teaches_nothing ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (target/debug/deps/mneme_backfill-4e0bfe7178342afc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/mneme-backfill.rs (target/debug/deps/mneme_backfill-e82c2a272511e715)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/slice_import.rs (target/debug/deps/slice_import-d66435e038d624ff)
+
+running 3 tests
+test observed_at_parsing ... ok
+test second_concurrent_writer_is_refused_with_typed_error ... ok
+test slice_reconciles_exactly_and_rerun_is_all_replays ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.47s
+
+     Running unittests src/lib.rs (target/debug/deps/mneme_bench-bf058c61be247163)
+
+running 4 tests
+test stats::tests::mcnemar_known_values ... ok
+test stats::tests::wilson_matches_donor_example ... ok
+test stats::tests::paired_bootstrap_deterministic_and_sane ... ok
+test provenance::tests::mismatch_and_missing_entry_refuse_match_loads ... FAILED
+
+failures:
+
+---- provenance::tests::mismatch_and_missing_entry_refuse_match_loads stdout ----
+
+thread 'provenance::tests::mismatch_and_missing_entry_refuse_match_loads' (94585) panicked at crates/mneme-bench/src/provenance.rs:117:9:
+assertion failed: verify_dataset(set.to_str().unwrap(), &bytes).is_ok()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    provenance::tests::mismatch_and_missing_entry_refuse_match_loads
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+error: test failed, to rerun pass `-p mneme-bench --lib`

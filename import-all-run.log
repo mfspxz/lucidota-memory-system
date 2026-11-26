@@ -1,0 +1,88 @@
+bootstrap: no checkpoint; scanned store records=370000 anchor=Some("5601e3eb6fe84934f1a6d210de2ca197452a86ac267d89eebde5cf207840a3bf")
+batch 1: rows=10000 stored_total=10000 store_records=380000 batch_secs=25.31 rows_per_s=395
+batch 2: rows=10000 stored_total=20000 store_records=390000 batch_secs=28.06 rows_per_s=356
+batch 3: rows=10000 stored_total=30000 store_records=400000 batch_secs=32.85 rows_per_s=304
+batch 4: rows=10000 stored_total=40000 store_records=410000 batch_secs=28.05 rows_per_s=357
+batch 5: rows=10000 stored_total=50000 store_records=420000 batch_secs=27.11 rows_per_s=369
+batch 6: rows=10000 stored_total=60000 store_records=430000 batch_secs=24.58 rows_per_s=407
+batch 7: rows=10000 stored_total=70000 store_records=440000 batch_secs=28.25 rows_per_s=354
+batch 8: rows=10000 stored_total=80000 store_records=450000 batch_secs=28.80 rows_per_s=347
+batch 9: rows=10000 stored_total=90000 store_records=460000 batch_secs=55.58 rows_per_s=180
+batch 10: rows=10000 stored_total=100000 store_records=470000 batch_secs=27.31 rows_per_s=366
+batch 11: rows=10000 stored_total=110000 store_records=480000 batch_secs=25.44 rows_per_s=393
+batch 12: rows=10000 stored_total=120000 store_records=490000 batch_secs=22.34 rows_per_s=448
+batch 13: rows=10000 stored_total=130000 store_records=500000 batch_secs=30.29 rows_per_s=330
+batch 14: rows=10000 stored_total=140000 store_records=510000 batch_secs=24.48 rows_per_s=408
+batch 15: rows=10000 stored_total=150000 store_records=520000 batch_secs=27.05 rows_per_s=370
+batch 16: rows=10000 stored_total=160000 store_records=530000 batch_secs=23.09 rows_per_s=433
+batch 17: rows=10000 stored_total=170000 store_records=540000 batch_secs=25.22 rows_per_s=397
+batch 18: rows=10000 stored_total=180000 store_records=550000 batch_secs=33.93 rows_per_s=295
+batch 19: rows=10000 stored_total=190000 store_records=560000 batch_secs=25.58 rows_per_s=391
+batch 20: rows=10000 stored_total=200000 store_records=570000 batch_secs=36.27 rows_per_s=276
+batch 21: rows=10000 stored_total=210000 store_records=580000 batch_secs=53.76 rows_per_s=186
+batch 22: rows=10000 stored_total=220000 store_records=590000 batch_secs=26.68 rows_per_s=375
+batch 23: rows=10000 stored_total=230000 store_records=600000 batch_secs=28.48 rows_per_s=351
+batch 24: rows=10000 stored_total=240000 store_records=610000 batch_secs=23.67 rows_per_s=422
+batch 25: rows=10000 stored_total=250000 store_records=620000 batch_secs=24.67 rows_per_s=405
+batch 26: rows=10000 stored_total=260000 store_records=630000 batch_secs=23.66 rows_per_s=423
+batch 27: rows=10000 stored_total=270000 store_records=640000 batch_secs=25.14 rows_per_s=398
+batch 28: rows=10000 stored_total=280000 store_records=650000 batch_secs=23.81 rows_per_s=420
+batch 29: rows=10000 stored_total=290000 store_records=660000 batch_secs=24.16 rows_per_s=414
+batch 30: rows=10000 stored_total=300000 store_records=670000 batch_secs=37.43 rows_per_s=267
+batch 31: rows=10000 stored_total=310000 store_records=680000 batch_secs=24.82 rows_per_s=403
+batch 32: rows=10000 stored_total=320000 store_records=690000 batch_secs=23.31 rows_per_s=429
+batch 33: rows=10000 stored_total=330000 store_records=700000 batch_secs=22.61 rows_per_s=442
+batch 34: rows=10000 stored_total=340000 store_records=710000 batch_secs=65.79 rows_per_s=152
+batch 35: rows=10000 stored_total=350000 store_records=720000 batch_secs=44.27 rows_per_s=226
+batch 36: rows=10000 stored_total=360000 store_records=730000 batch_secs=25.03 rows_per_s=400
+batch 37: rows=10000 stored_total=370000 store_records=740000 batch_secs=23.52 rows_per_s=425
+batch 38: rows=10000 stored_total=380000 store_records=750000 batch_secs=23.47 rows_per_s=426
+batch 39: rows=10000 stored_total=390000 store_records=760000 batch_secs=27.61 rows_per_s=362
+batch 40: rows=10000 stored_total=400000 store_records=770000 batch_secs=37.26 rows_per_s=268
+batch 41: rows=10000 stored_total=410000 store_records=780000 batch_secs=54.20 rows_per_s=184
+batch 42: rows=10000 stored_total=420000 store_records=790000 batch_secs=24.41 rows_per_s=410
+batch 43: rows=10000 stored_total=430000 store_records=800000 batch_secs=21.16 rows_per_s=473
+batch 44: rows=10000 stored_total=440000 store_records=810000 batch_secs=22.67 rows_per_s=441
+batch 45: rows=10000 stored_total=450000 store_records=820000 batch_secs=50.85 rows_per_s=197
+batch 46: rows=10000 stored_total=460000 store_records=830000 batch_secs=23.41 rows_per_s=427
+batch 47: rows=10000 stored_total=470000 store_records=840000 batch_secs=21.41 rows_per_s=467
+batch 48: rows=10000 stored_total=480000 store_records=850000 batch_secs=19.98 rows_per_s=501
+batch 49: rows=10000 stored_total=490000 store_records=860000 batch_secs=21.25 rows_per_s=471
+batch 50: rows=10000 stored_total=500000 store_records=870000 batch_secs=23.15 rows_per_s=432
+batch 51: rows=10000 stored_total=510000 store_records=880000 batch_secs=23.97 rows_per_s=417
+batch 52: rows=10000 stored_total=520000 store_records=890000 batch_secs=23.03 rows_per_s=434
+batch 53: rows=10000 stored_total=530000 store_records=900000 batch_secs=29.03 rows_per_s=345
+batch 54: rows=10000 stored_total=540000 store_records=910000 batch_secs=29.51 rows_per_s=339
+batch 55: rows=10000 stored_total=550000 store_records=920000 batch_secs=21.63 rows_per_s=462
+batch 56: rows=10000 stored_total=560000 store_records=930000 batch_secs=22.50 rows_per_s=445
+batch 57: rows=10000 stored_total=570000 store_records=940000 batch_secs=23.95 rows_per_s=418
+batch 58: rows=10000 stored_total=580000 store_records=950000 batch_secs=25.18 rows_per_s=397
+batch 59: rows=10000 stored_total=590000 store_records=960000 batch_secs=28.81 rows_per_s=347
+batch 60: rows=10000 stored_total=600000 store_records=970000 batch_secs=22.13 rows_per_s=452
+batch 61: rows=10000 stored_total=610000 store_records=980000 batch_secs=24.39 rows_per_s=410
+batch 62: rows=10000 stored_total=620000 store_records=990000 batch_secs=27.17 rows_per_s=368
+batch 63: rows=10000 stored_total=630000 store_records=1000000 batch_secs=19.98 rows_per_s=501
+batch 64: rows=10000 stored_total=640000 store_records=1010000 batch_secs=22.02 rows_per_s=454
+batch 65: rows=10000 stored_total=650000 store_records=1020000 batch_secs=22.52 rows_per_s=444
+batch 66: rows=10000 stored_total=660000 store_records=1030000 batch_secs=23.16 rows_per_s=432
+batch 67: rows=10000 stored_total=670000 store_records=1040000 batch_secs=25.82 rows_per_s=387
+batch 68: rows=10000 stored_total=680000 store_records=1050000 batch_secs=22.88 rows_per_s=437
+batch 69: rows=10000 stored_total=690000 store_records=1060000 batch_secs=28.92 rows_per_s=346
+batch 70: rows=10000 stored_total=700000 store_records=1070000 batch_secs=22.76 rows_per_s=439
+batch 71: rows=10000 stored_total=710000 store_records=1080000 batch_secs=22.85 rows_per_s=438
+batch 72: rows=10000 stored_total=720000 store_records=1090000 batch_secs=21.75 rows_per_s=460
+batch 73: rows=10000 stored_total=730000 store_records=1100000 batch_secs=22.61 rows_per_s=442
+batch 74: rows=276 stored_total=730276 store_records=1100276 batch_secs=0.65 rows_per_s=424
+{
+  "rows_read": 730276,
+  "stored": 730276,
+  "replayed": 0,
+  "refused": 0,
+  "refused_null_text": 0,
+  "refused_sha_mismatch": 0,
+  "refused_store_error": 0,
+  "embedding_linked_any": 383289,
+  "embedding_linked_nemotron": 217304,
+  "sha_verified": 730276
+}
+EXIT=0
