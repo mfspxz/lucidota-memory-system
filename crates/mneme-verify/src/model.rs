@@ -67,7 +67,7 @@ where
     T: ref_https_transport::HttpsTransport + Send + Sync,
     C: ref_model_call_live::CredentialResolver,
     G: ref_model_call_live::CallGuard,
-    S: ref_model_call_live::ReceiptSink,
+    S: ref_model_call_live::ReceiptSink<ref_model_call_live::CallReceipt>,
 {
     fn propose(&self, span_text: &str, claim: &ClaimView) -> Result<Option<ModelProposal>, String> {
         let user = format!(
