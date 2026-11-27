@@ -502,12 +502,13 @@ impl Spine {
             if line.trim().is_empty() {
                 continue;
             }
-            let v: Value = serde_json::from_str(&line)
+            // MSX-130: the receipt-chain parse rejects
+            // duplicate object keys — serde_json's
+            // last-wins collapse would otherwise let a
+            // duplicate-key splice verify against bytes
+            // it does not re-serialize to.
+            let obj = receipt::parse_envelope(&line)
                 .map_err(|e| SpineError::Store(format!("parse line {}: {e}", i + 1)))?;
-            let obj = v
-                .as_object()
-                .cloned()
-                .ok_or_else(|| SpineError::Store(format!("line {} is not an object", i + 1)))?;
             out.push(obj);
         }
         Ok(out)

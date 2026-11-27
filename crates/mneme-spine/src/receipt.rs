@@ -171,6 +171,134 @@ pub fn hash_record(v: &Value) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------
+// Strict envelope parsing (MSX-130).
+//
+// serde_json's default object semantics are last-wins: a
+// line carrying the same key twice — a duplicate-key
+// splice — collapses to a single pair before the verifier
+// ever sees it, so a non-canonical input verifies while
+// its re-serialization drops the bogus pair and differs
+// from the accepted bytes. The receipt-chain parser
+// therefore rejects duplicate keys at every object level
+// instead of inheriting last-wins.
+// ---------------------------------------------------------------------
+
+struct StrictValue(Value);
+
+struct StrictValueVisitor;
+
+impl<'de> serde::de::Visitor<'de> for StrictValueVisitor {
+    type Value = StrictValue;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a JSON value whose objects carry no duplicate keys")
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<StrictValue, E> {
+        Ok(StrictValue(Value::Bool(v)))
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<StrictValue, E> {
+        Ok(StrictValue(Value::from(v)))
+    }
+
+    fn visit_u64<E>(self, v: u64) -> Result<StrictValue, E> {
+        Ok(StrictValue(Value::from(v)))
+    }
+
+    fn visit_f64<E>(self, v: f64) -> Result<StrictValue, E>
+    where
+        E: serde::de::Error,
+    {
+        serde_json::Number::from_f64(v)
+            .map(|n| StrictValue(Value::Number(n)))
+            .ok_or_else(|| E::custom("strict parse: non-finite float"))
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<StrictValue, E>
+    where
+        E: serde::de::Error,
+    {
+        Ok(StrictValue(Value::String(v.to_owned())))
+    }
+
+    fn visit_string<E>(self, v: String) -> Result<StrictValue, E> {
+        Ok(StrictValue(Value::String(v)))
+    }
+
+    fn visit_none<E>(self) -> Result<StrictValue, E> {
+        Ok(StrictValue(Value::Null))
+    }
+
+    fn visit_unit<E>(self) -> Result<StrictValue, E> {
+        Ok(StrictValue(Value::Null))
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<StrictValue, A::Error>
+    where
+        A: serde::de::SeqAccess<'de>,
+    {
+        let mut out = Vec::new();
+        while let Some(x) = seq.next_element::<StrictValue>()? {
+            out.push(x.0);
+        }
+        Ok(StrictValue(Value::Array(out)))
+    }
+
+    fn visit_map<A>(self, mut access: A) -> Result<StrictValue, A::Error>
+    where
+        A: serde::de::MapAccess<'de>,
+    {
+        let mut map = Map::new();
+        while let Some(key) = access.next_key::<String>()? {
+            if map.contains_key(&key) {
+                return Err(serde::de::Error::custom(format!(
+                    "strict parse: duplicate object key {key:?} — rejected"
+                )));
+            }
+            let value = access.next_value::<StrictValue>()?;
+            map.insert(key, value.0);
+        }
+        Ok(StrictValue(Value::Object(map)))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for StrictValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_any(StrictValueVisitor)
+    }
+}
+
+fn strict_object(v: Value) -> Result<Map<String, Value>, String> {
+    match v {
+        Value::Object(m) => Ok(m),
+        _ => Err("envelope: top-level must be an object".into()),
+    }
+}
+
+/// Parse one receipt-envelope line, rejecting duplicate
+/// object keys at any depth (MSX-130). This is the only
+/// parse the receipt chain (receipts + head witnesses) is
+/// loaded through.
+pub fn parse_envelope(line: &str) -> Result<Map<String, Value>, String> {
+    let v = serde_json::from_str::<StrictValue>(line)
+        .map_err(|e| e.to_string())?
+        .0;
+    strict_object(v)
+}
+
+/// Byte-slice form of [`parse_envelope`].
+pub fn parse_envelope_bytes(bytes: &[u8]) -> Result<Map<String, Value>, String> {
+    let v = serde_json::from_slice::<StrictValue>(bytes)
+        .map_err(|e| e.to_string())?
+        .0;
+    strict_object(v)
+}
+
+// ---------------------------------------------------------------------
 // HMAC-SHA256 (RFC 2104 over sha2 — the reference construction).
 // ---------------------------------------------------------------------
 
@@ -649,6 +777,54 @@ mod tests {
         assert_eq!(got, unreconciled.iter().cloned().collect::<BTreeSet<_>>());
         // A non-reconcile payload is refused by the reader.
         assert!(reconcile_unreconciled(&payload()).is_err());
+    }
+
+    #[test]
+    fn duplicate_key_splice_rejected_at_parse() {
+        let e = wrap_with(&TEST_KEY, "mneme-spine", "abc", "claimed", payload(), GENESIS, "t1")
+            .unwrap();
+        let line = serde_json::to_string(&Value::Object(e.clone())).unwrap();
+        // The MSX-130 splice: a bogus first "env" pair in
+        // front of the real one. serde_json's last-wins
+        // collapse makes the OLD parse accept this line
+        // and verify it — while re-serialization drops
+        // the bogus pair, so the accepted bytes differ.
+        let spliced = line.replacen(
+            "\"env\":\"lucidota-receipt/1\"",
+            "\"env\":\"lucidota-receipt/138d\",\"env\":\"lucidota-receipt/1\"",
+            1,
+        );
+        assert_ne!(spliced, line);
+        let old: Value = serde_json::from_str(&spliced).unwrap();
+        verify_with(&TEST_KEY, old.as_object().unwrap()).unwrap();
+        // The strict parse refuses the splice outright.
+        let err = parse_envelope(&spliced).unwrap_err();
+        assert!(err.contains("duplicate object key"), "unexpected error: {err}");
+        assert!(parse_envelope_bytes(spliced.as_bytes()).is_err());
+        // A duplicate key nested inside the payload is
+        // rejected at depth, not just at the top level.
+        let nested = line.replacen(
+            "\"kind\":\"raw_stored\"",
+            "\"kind\":\"bogus\",\"kind\":\"raw_stored\"",
+            1,
+        );
+        assert_ne!(nested, line);
+        assert!(parse_envelope(&nested).is_err());
+    }
+
+    #[test]
+    fn legit_envelope_parses_verifies_and_roundtrips() {
+        let envs = chain_of(3);
+        let mut parsed = Vec::new();
+        for e in &envs {
+            let line = serde_json::to_string(&Value::Object(e.clone())).unwrap();
+            let obj = parse_envelope(&line).unwrap();
+            // Accepted input re-serializes to identical
+            // bytes (the MSX-130 acceptance clause).
+            assert_eq!(serde_json::to_string(&Value::Object(obj.clone())).unwrap(), line);
+            parsed.push(obj);
+        }
+        verify_chain_with(&TEST_KEY, &parsed).unwrap();
     }
 
     #[test]
