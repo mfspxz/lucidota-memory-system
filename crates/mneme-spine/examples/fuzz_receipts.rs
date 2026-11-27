@@ -158,21 +158,18 @@ fn main() -> Result<(), String> {
         let mutated = mutate(&mut rng, &lines);
         let whole_chain = rng.below(2) == 0;
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            let parsed: Result<Value, _> = serde_json::from_slice(&mutated);
-            let Ok(v) = parsed else { return (false, false) };
-            let Some(obj) = v.as_object().cloned() else { return (false, false) };
+            // MSX-130 fix: parse through the spine's
+            // strict envelope parser (duplicate keys
+            // rejected) — the same parse the store loads
+            // its chain through.
+            let parsed = receipt::parse_envelope_bytes(&mutated);
+            let Ok(obj) = parsed else { return (false, false) };
             if whole_chain {
                 // Mutated line spliced into the full chain at
                 // a random position; verify the whole chain.
                 let mut envs: Vec<serde_json::Map<String, Value>> = lines
                     .iter()
-                    .map(|l| {
-                        serde_json::from_slice::<Value>(l)
-                            .unwrap()
-                            .as_object()
-                            .unwrap()
-                            .clone()
-                    })
+                    .map(|l| receipt::parse_envelope_bytes(l).unwrap())
                     .collect();
                 let pos = rng.below(envs.len());
                 envs[pos] = obj;
