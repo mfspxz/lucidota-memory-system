@@ -522,6 +522,85 @@ impl Spine {
         Self::load_envelope_lines(&Self::witness_path(dir))
     }
 
+    /// Append one line to `p` and sync it — the single-op
+    /// durability step, shared by the receipt and witness
+    /// appends.
+    fn append_line(p: &Path, line: &str, what: &str) -> Result<(), SpineError> {
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .map_err(|e| store_io(&format!("open {}", p.display()), e))?;
+        writeln!(f, "{line}").map_err(|e| store_io(what, e))?;
+        f.sync_data().map_err(|e| store_io(what, e))?;
+        Ok(())
+    }
+
+    /// Build the receipt envelope for a state transition and
+    /// its head witness, push both onto the in-memory chains,
+    /// and return the two serialized lines WITHOUT touching
+    /// disk. The caller decides when the lines are persisted
+    /// (immediately for a single transition, once per batch
+    /// for [`Spine::file_assertions_batched`]). The witness
+    /// commits to the chain height including the new receipt,
+    /// exactly as the single-op path builds it.
+    fn stage_receipt(
+        &mut self,
+        claim_id: &str,
+        status: &str,
+        payload: Map<String, Value>,
+        ts: &str,
+    ) -> Result<(Map<String, Value>, String, String), SpineError> {
+        let prev = self
+            .receipts
+            .last()
+            .and_then(|e| e.get("seal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(receipt::GENESIS)
+            .to_string();
+        let env = receipt::wrap_with(&self.key, &self.actor, claim_id, status, payload, &prev, ts)
+            .map_err(SpineError::Receipt)?;
+        let receipt_line = serde_json::to_string(&Value::Object(env.clone()))
+            .map_err(|e| SpineError::Store(format!("serialize receipt: {e}")))?;
+        self.receipts.push(env.clone());
+        // Witness for the new head, chained among the
+        // witnesses by prev_hash, committing to the chain
+        // height + head seal (same construction as
+        // `append_witness`, which remains the path for
+        // witnessing an already-persisted head on open).
+        let head_seal = env
+            .get("seal")
+            .and_then(|s| s.as_str())
+            .ok_or_else(|| SpineError::Receipt("head envelope has no seal".into()))?
+            .to_string();
+        let wprev = self
+            .witnesses
+            .last()
+            .and_then(|e| e.get("seal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(receipt::GENESIS)
+            .to_string();
+        let wpayload = receipt::witness_payload(
+            self.receipts.len() as i64,
+            &head_seal,
+            "receipts.jsonl",
+        );
+        let wenv = receipt::wrap_with(
+            &self.key,
+            &self.actor,
+            &head_seal,
+            "established",
+            wpayload,
+            &wprev,
+            ts,
+        )
+        .map_err(SpineError::Receipt)?;
+        let witness_line = serde_json::to_string(&Value::Object(wenv.clone()))
+            .map_err(|e| SpineError::Store(format!("serialize witness: {e}")))?;
+        self.witnesses.push(wenv);
+        Ok((env, receipt_line, witness_line))
+    }
+
     /// Append one receipt for a state transition and persist
     /// it. `ts` is caller-supplied (the store never reads a
     /// clock — org-033 doctrine).
@@ -532,31 +611,21 @@ impl Spine {
         payload: Map<String, Value>,
         ts: &str,
     ) -> Result<Map<String, Value>, SpineError> {
-        let prev = self
-            .receipts
-            .last()
-            .and_then(|e| e.get("seal"))
-            .and_then(|v| v.as_str())
-            .unwrap_or(receipt::GENESIS)
-            .to_string();
-        let env = receipt::wrap_with(&self.key, &self.actor, claim_id, status, payload, &prev, ts)
-            .map_err(SpineError::Receipt)?;
-        let line = serde_json::to_string(&Value::Object(env.clone()))
-            .map_err(|e| SpineError::Store(format!("serialize receipt: {e}")))?;
-        let p = Self::receipts_path(&self.dir);
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&p)
-            .map_err(|e| store_io(&format!("open {}", p.display()), e))?;
-        writeln!(f, "{line}").map_err(|e| store_io("append receipt", e))?;
-        f.sync_data().map_err(|e| store_io("sync receipt", e))?;
-        self.receipts.push(env.clone());
-        // Witness the new head in the same transition: the
-        // receipt is durable first, its witness second —
+        let (env, receipt_line, witness_line) = self.stage_receipt(claim_id, status, payload, ts)?;
+        // The receipt is durable first, its witness second —
         // a crash between the two leaves the chain ahead of
         // its witness, which open re-witnesses (see `open`).
-        self.append_witness(&env, ts)?;
+        if let Err(e) =
+            Self::append_line(&Self::receipts_path(&self.dir), &receipt_line, "append receipt")
+        {
+            // The line never reached disk: unstage both
+            // envelopes so memory matches the chain on disk,
+            // exactly as the pre-batch append behaved.
+            self.receipts.pop();
+            self.witnesses.pop();
+            return Err(e);
+        }
+        Self::append_line(&Self::witness_path(&self.dir), &witness_line, "append witness")?;
         Ok(env)
     }
 
@@ -738,7 +807,10 @@ impl Spine {
         format!("raw:{}#{}", input.raw_id, input.span)
     }
 
-    fn assert_internal(&mut self, input: &AssertionInput) -> Result<Assertion, SpineError> {
+    /// The filing preconditions, checked identically by the
+    /// single and batched paths: the cited record must be
+    /// held, reconciled, and the span non-empty.
+    fn validate_input(&self, input: &AssertionInput) -> Result<(), SpineError> {
         if self.unreconciled.contains(&input.raw_id) {
             return Err(SpineError::Unreconciled(input.raw_id.clone()));
         }
@@ -754,6 +826,11 @@ impl Spine {
                 "span must be non-empty; provenance is raw record + span".to_string(),
             ));
         }
+        Ok(())
+    }
+
+    fn assert_internal(&mut self, input: &AssertionInput) -> Result<Assertion, SpineError> {
+        self.validate_input(input)?;
         let a = self.graph.assert(
             Term::node(input.subject.clone()),
             input.predicate.clone(),
@@ -783,6 +860,109 @@ impl Spine {
         payload.insert("span".into(), Value::String(input.span.clone()));
         self.append_receipt(&a.id, receipt_status(a.state), payload, ts)?;
         Ok(a)
+    }
+
+    /// File many assertions as ONE store transaction and ONE
+    /// durability pass (MSX-128). The single path pays, per
+    /// assertion, one SQLite journal commit plus two
+    /// open/write/fsync appends (receipt + witness) — the
+    /// measured ~535 KB of writes and ~2.8 assertions/s that
+    /// stalled the 100k drill at 1,527 receipts. Here the
+    /// graph writes join a single explicit transaction on the
+    /// SQLite backend, the receipt and witness lines are
+    /// staged in memory and appended with one sync per file,
+    /// and the commit order mirrors the single path: graph
+    /// first, receipts second, witnesses third — so the crash
+    /// windows are the same in kind as a single filing's,
+    /// widened to the batch. Every input is validated before
+    /// the batch opens; any failure inside rolls the graph
+    /// transaction back and unstages the in-memory chain, so
+    /// a failed batch files nothing. The receipts produced
+    /// are byte-identical to filing the same inputs singly
+    /// with the same timestamps (proven by test).
+    pub fn file_assertions_batched(
+        &mut self,
+        items: &[(AssertionInput, &str)],
+    ) -> Result<Vec<Assertion>, SpineError> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        for (input, _) in items {
+            self.validate_input(input)?;
+        }
+        let receipts_len = self.receipts.len();
+        let witnesses_len = self.witnesses.len();
+        let rollback = |spine: &mut Self| {
+            spine.graph.store_mut().rollback_batch();
+            // Unstage the in-memory chain tails (pop, not a
+            // delete-class op: the envelopes were never
+            // persisted, so nothing on disk is removed).
+            while spine.receipts.len() > receipts_len {
+                spine.receipts.pop();
+            }
+            while spine.witnesses.len() > witnesses_len {
+                spine.witnesses.pop();
+            }
+        };
+        self.graph.store_mut().begin_batch()?;
+        let mut out: Vec<Assertion> = Vec::with_capacity(items.len());
+        let mut receipt_lines: Vec<String> = Vec::with_capacity(items.len());
+        let mut witness_lines: Vec<String> = Vec::with_capacity(items.len());
+        let mut step = |spine: &mut Self| -> Result<(), SpineError> {
+            for (input, ts) in items {
+                let a = spine.graph.assert(
+                    Term::node(input.subject.clone()),
+                    input.predicate.clone(),
+                    input.object.clone(),
+                    input.state,
+                    Self::provenance_of(input),
+                    input.valid_from_ms,
+                    None,
+                )?;
+                let mut payload = Map::new();
+                payload.insert("kind".into(), Value::String("assertion_filed".into()));
+                payload.insert("assertion_id".into(), Value::String(a.id.clone()));
+                payload.insert("raw_id".into(), Value::String(input.raw_id.clone()));
+                payload.insert("span".into(), Value::String(input.span.clone()));
+                let (_, rline, wline) =
+                    spine.stage_receipt(&a.id, receipt_status(a.state), payload, ts)?;
+                receipt_lines.push(rline);
+                witness_lines.push(wline);
+                out.push(a);
+            }
+            Ok(())
+        };
+        if let Err(e) = step(self) {
+            rollback(self);
+            return Err(e);
+        }
+        if let Err(e) = self.graph.store_mut().commit_batch() {
+            rollback(self);
+            return Err(e.into());
+        }
+        // Graph committed (the single path's first step);
+        // now one append + one sync per chain file.
+        let rp = Self::receipts_path(&self.dir);
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&rp)
+            .map_err(|e| store_io(&format!("open {}", rp.display()), e))?;
+        for line in &receipt_lines {
+            writeln!(f, "{line}").map_err(|e| store_io("append receipt batch", e))?;
+        }
+        f.sync_data().map_err(|e| store_io("sync receipt batch", e))?;
+        let wp = Self::witness_path(&self.dir);
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&wp)
+            .map_err(|e| store_io(&format!("open {}", wp.display()), e))?;
+        for line in &witness_lines {
+            writeln!(f, "{line}").map_err(|e| store_io("append witness batch", e))?;
+        }
+        f.sync_data().map_err(|e| store_io("sync witness batch", e))?;
+        Ok(out)
     }
 
     /// Fetch one assertion by id.
@@ -1251,6 +1431,95 @@ mod tests {
             provenance_ref: "msg:1".into(),
             scope: "user".into(),
         }
+    }
+
+    /// MSX-128: the batched filing path must be a pure
+    /// performance change — the same inputs filed singly and
+    /// in one batch produce identical assertion ids and a
+    /// byte-identical receipt chain (same seals), and a batch
+    /// containing an invalid input files nothing at all.
+    #[test]
+    fn batched_filing_matches_single_filing_and_rolls_back() {
+        let key = [7u8; 32];
+        let n = 40;
+        let build = |tag: &str, batched: bool| {
+            let dir = tmpdir(tag);
+            let mut spine = Spine::open(&dir, "tester", &key).unwrap();
+            let rec = match spine.ingest(raw("batched drill record"), "t0").unwrap() {
+                IngestOutcome::Stored(r) => r,
+                IngestOutcome::Replay(_) => panic!("fresh store must store"),
+            };
+            let inputs: Vec<AssertionInput> = (0..n)
+                .map(|i| AssertionInput {
+                    subject: format!("entity-{i}"),
+                    predicate: "fact".into(),
+                    object: Term::literal(serde_json::json!(format!("value-{i}"))),
+                    state: State::Claimed,
+                    raw_id: rec.id.clone(),
+                    span: "0..20".into(),
+                    valid_from_ms: Some(1_000),
+                })
+                .collect();
+            let mut ids = Vec::new();
+            if batched {
+                let items: Vec<(AssertionInput, String)> = inputs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, inp)| (inp.clone(), format!("t{}", i + 1)))
+                    .collect();
+                let refs: Vec<(AssertionInput, &str)> =
+                    items.iter().map(|(inp, ts)| (inp.clone(), ts.as_str())).collect();
+                for a in spine.file_assertions_batched(&refs).unwrap() {
+                    ids.push(a.id);
+                }
+            } else {
+                for (i, inp) in inputs.iter().enumerate() {
+                    let a = spine.file_assertion(inp, &format!("t{}", i + 1)).unwrap();
+                    ids.push(a.id);
+                }
+            }
+            let seals: Vec<String> = spine
+                .receipts()
+                .iter()
+                .map(|e| e.get("seal").unwrap().as_str().unwrap().to_string())
+                .collect();
+            let count = spine.assertion_count().unwrap();
+            spine.verify_receipts().unwrap();
+            (ids, seals, count)
+        };
+        let (ids_s, seals_s, count_s) = build("batch-single", false);
+        let (ids_b, seals_b, count_b) = build("batch-batched", true);
+        assert_eq!(ids_s, ids_b, "batched filing must produce identical assertion ids");
+        assert_eq!(seals_s, seals_b, "batched filing must produce an identical receipt chain");
+        assert_eq!(count_s, n);
+        assert_eq!(count_b, n);
+
+        // Rollback: one bad input (unheld raw id) anywhere in
+        // the batch -> nothing files, chain untouched.
+        let dir = tmpdir("batch-rollback");
+        let mut spine = Spine::open(&dir, "tester", &key).unwrap();
+        let rec = match spine.ingest(raw("rollback record"), "t0").unwrap() {
+            IngestOutcome::Stored(r) => r,
+            IngestOutcome::Replay(_) => panic!("fresh store must store"),
+        };
+        let chain_len = spine.receipts().len();
+        let good = AssertionInput {
+            subject: "entity-0".into(),
+            predicate: "fact".into(),
+            object: Term::literal(serde_json::json!("value-0")),
+            state: State::Claimed,
+            raw_id: rec.id.clone(),
+            span: "0..15".into(),
+            valid_from_ms: Some(1_000),
+        };
+        let mut bad = good.clone();
+        bad.raw_id = "raw:does-not-exist".into();
+        let items: Vec<(AssertionInput, &str)> =
+            vec![(good, "t1"), (bad, "t2")];
+        assert!(spine.file_assertions_batched(&items).is_err());
+        assert_eq!(spine.assertion_count().unwrap(), 0);
+        assert_eq!(spine.receipts().len(), chain_len);
+        spine.verify_receipts().unwrap();
     }
 
     /// THE WO-M02 acceptance proof, end to end.

@@ -7,9 +7,17 @@
 //! exactly, the receipt chain verifies, and the chain
 //! head seal is identical to the source's.
 //!
-//! Usage: drill_100k <workdir> [count]
+//! Usage: drill_100k <workdir> [count] [batch]
 //! The workdir is created fresh; the drill refuses to
-//! reuse a non-empty one.
+//! reuse a non-empty one. `batch` (default 0) selects the
+//! filing path: 0 files one assertion at a time through
+//! `file_assertion` (the MSX-128 baseline path); N > 0
+//! files through `file_assertions_batched` in chunks of N
+//! (the MSX-128 batched path). The filing phase reports
+//! wall time, assertions/s, and the process's
+//! /proc/self/io write_bytes delta per assertion, so the
+//! before/after write amplification is measured by the
+//! same harness on the same box.
 
 use mneme_raw::{NewRawRecord, SourceKind};
 use mneme_spine::archive::{restore_archive, write_archive, BACKUP_FORMAT};
@@ -27,6 +35,10 @@ fn main() -> Result<(), String> {
         .get(2)
         .and_then(|s| s.parse().ok())
         .unwrap_or(100_000);
+    let batch: usize = args
+        .get(3)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let src = workdir.join("src");
     let dest = workdir.join("restored");
     if src.exists() {
@@ -54,22 +66,68 @@ fn main() -> Result<(), String> {
         IngestOutcome::Stored(r) => r,
         IngestOutcome::Replay(_) => return Err("fresh store must store".into()),
     };
-    for i in 0..count {
-        let input = AssertionInput {
-            subject: format!("entity-{i}"),
-            predicate: "drill_fact".into(),
-            object: Term::literal(serde_json::json!(format!("value-{i}"))),
-            state: State::Claimed,
-            raw_id: rec.id.clone(),
-            span: "0..18".into(),
-            valid_from_ms: Some(1_000),
-        };
-        spine
-            .file_assertion(&input, &format!("t{}", i + 1))
-            .map_err(|e| format!("file {i}: {e}"))?;
-        if (i + 1) % 10_000 == 0 {
-            println!("filed {}/{} in {:.1}s", i + 1, count, t0.elapsed().as_secs_f64());
+    let write_bytes = || -> u64 {
+        std::fs::read_to_string("/proc/self/io")
+            .ok()
+            .and_then(|s| {
+                s.lines().find_map(|l| {
+                    l.strip_prefix("write_bytes: ")
+                        .and_then(|v| v.trim().parse::<u64>().ok())
+                })
+            })
+            .unwrap_or(0)
+    };
+    let wb0 = write_bytes();
+    let file_t0 = Instant::now();
+    let mk_input = |i: usize| AssertionInput {
+        subject: format!("entity-{i}"),
+        predicate: "drill_fact".into(),
+        object: Term::literal(serde_json::json!(format!("value-{i}"))),
+        state: State::Claimed,
+        raw_id: rec.id.clone(),
+        span: "0..18".into(),
+        valid_from_ms: Some(1_000),
+    };
+    if batch == 0 {
+        for i in 0..count {
+            let input = mk_input(i);
+            spine
+                .file_assertion(&input, &format!("t{}", i + 1))
+                .map_err(|e| format!("file {i}: {e}"))?;
+            if (i + 1) % 10_000 == 0 {
+                println!("filed {}/{} in {:.1}s", i + 1, count, t0.elapsed().as_secs_f64());
+            }
         }
+    } else {
+        let mut i = 0;
+        while i < count {
+            let n = batch.min(count - i);
+            let items: Vec<(AssertionInput, String)> =
+                (i..i + n).map(|j| (mk_input(j), format!("t{}", j + 1))).collect();
+            let refs: Vec<(AssertionInput, &str)> =
+                items.iter().map(|(inp, ts)| (inp.clone(), ts.as_str())).collect();
+            spine
+                .file_assertions_batched(&refs)
+                .map_err(|e| format!("file batch at {i}: {e}"))?;
+            i += n;
+            if i % 10_000 == 0 || i == count {
+                println!("filed {}/{} in {:.1}s", i, count, t0.elapsed().as_secs_f64());
+            }
+        }
+    }
+    let file_s = file_t0.elapsed().as_secs_f64();
+    let wb1 = write_bytes();
+    println!("filing_path={}", if batch == 0 { "single".into() } else { format!("batched-{batch}") });
+    println!("file_phase_s={file_s:.2}");
+    println!("file_assertions_per_s={:.1}", count as f64 / file_s);
+    println!("file_write_bytes={}", wb1 - wb0);
+    println!(
+        "file_write_bytes_per_assertion={:.0}",
+        (wb1 - wb0) as f64 / count as f64
+    );
+    if std::env::var_os("DRILL_FILE_ONLY").is_some() {
+        println!("file_only=1 (backup/restore skipped by DRILL_FILE_ONLY)");
+        return Ok(());
     }
     let filed = spine.assertion_count().map_err(|e| e.to_string())?;
     println!("source_assertion_count={filed}");
