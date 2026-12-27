@@ -255,7 +255,14 @@ fn mcp_end_to_end_session() {
     // the absence that matters — no erasure-shaped name.
     let init = c.rpc("initialize", json!({"protocolVersion": "2025-06-18"}));
     assert_eq!(init["result"]["serverInfo"]["name"], "mneme-mcp");
-    let list = c.rpc("tools/list", json!({}));
+    let list = c.rpc("tools/list", json!({"handle_id": a}));
+    let unscoped = c.rpc("tools/list", json!({}));
+    assert!(unscoped.get("error").is_some(), "unscoped tools/list must refuse: {unscoped}");
+    let unknown = c.rpc("tools/list", json!({"handle_id": "handle-never-issued"}));
+    assert!(unknown.get("error").is_some(), "unknown-handle tools/list must refuse: {unknown}");
+    let blist = c.rpc("tools/list", json!({"handle_id": b}));
+    let bnames: Vec<&str> = blist["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(bnames, vec!["boot", "manual_resolve", "recall"], "read-only grant lists read tools only: {bnames:?}");
     let names: Vec<String> = list["result"]["tools"]
         .as_array()
         .unwrap()

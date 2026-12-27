@@ -660,6 +660,33 @@ pub const TOOL_NAMES: [&str; 6] = [
     "verify",
 ];
 
+/// Op each tool presents to the gate; tools/list is
+/// grant-scoped by this mapping (row-11 law).
+pub fn tool_op(name: &str) -> Option<&'static str> {
+    match name {
+        "boot" | "manual_resolve" | "recall" => Some("read"),
+        "file_fact" | "supersede" => Some("write"),
+        "verify" => Some("verify"),
+        _ => None,
+    }
+}
+
+/// Grant-scoped tools/list: unknown handle denied whole;
+/// only tools whose op is in the grant are listed.
+pub fn tools_list_scoped(server: &Server, handle_id: &str) -> Result<Value, Value> {
+    let client = server.client_rec(handle_id)?;
+    let mut list = tools_list();
+    if let Some(tools) = list.get_mut("tools").and_then(|t| t.as_array_mut()) {
+        tools.retain(|t| {
+            t.get("name").and_then(|n| n.as_str())
+                .and_then(tool_op)
+                .map(|op| client.grant.ops.iter().any(|o| o == op))
+                .unwrap_or(false)
+        });
+    }
+    Ok(list)
+}
+
 pub fn tools_list() -> Value {
     let grant_props = json!({
         "handle_id": {"type": "string", "description": "grant handle issued by this surface's gate at startup"},
@@ -1224,7 +1251,14 @@ pub fn handle_message(server: &mut Server, msg: &Value) -> Option<Value> {
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(tools_list()),
+        "tools/list" => {
+            let handle = msg.get("params").and_then(|p| p.get("handle_id")).and_then(|v| v.as_str()).unwrap_or("");
+            if handle.is_empty() {
+                Err(json!({"code": -32602, "message": "tools/list requires params.handle_id (grant-scoped)"}))
+            } else {
+                tools_list_scoped(server, handle).map_err(|e| json!({"code": -32001, "message": "unknown grant", "data": e}))
+            }
+        }
         "tools/call" => {
             let params = msg.get("params").cloned().unwrap_or(Value::Null);
             let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");

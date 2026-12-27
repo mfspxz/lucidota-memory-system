@@ -384,7 +384,7 @@ fn phase_run(workdir: &PathBuf, mcp_bin: &PathBuf, attempt: u32) -> i32 {
     // six-tool surface, no erasure-shaped tool, then the boot
     // call returns the 4-slot minimal bundle.
     let init = c.rpc("initialize", json!({"protocolVersion": "2025-06-18"}));
-    let list = c.rpc("tools/list", json!({}));
+    let list = c.rpc("tools/list", json!({"handle_id": a}));
     let mut names: Vec<String> = list["result"]["tools"]
         .as_array()
         .map(|ts| ts.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect())
