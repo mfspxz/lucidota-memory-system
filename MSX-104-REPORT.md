@@ -55,6 +55,14 @@ VERIFY (§4.1)
   mneme-manual, mneme-mcp, mneme-boot-manual) is clean.
   Routed to the parent for the owning lanes; not edited
   here (shared tree, active lanes).
+  POSTSCRIPT (same day): the owning lanes fixed both
+  files during this run (mtimes 17:13 / 17:44, tokens
+  verified gone); the guard passes 2/2 in the final
+  workspace gate recorded in the wave part file, where
+  the full `cargo test --workspace -j 1 --offline` result
+  is 318 tests passed with exactly one failure —
+  a provenance test in mneme-bench, a crate this wave
+  never touched.
 
 MANUAL (§1.3/§1.4), against .tmp/w56/runbook/manual-copy
 - `mneme-manual index <copy> ~/workspace/mem0-manual` →
